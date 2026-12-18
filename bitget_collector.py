@@ -154,6 +154,7 @@ async def scrape_bitget_p2p(url_unused: str, operation_type: str):
                 return None
 
             anuncios_api = data.get('dataList', [])
+            #print(anuncios_api)
 
             # VALIDAR ANUNCIOS
             if not anuncios_api:
@@ -169,14 +170,14 @@ async def scrape_bitget_p2p(url_unused: str, operation_type: str):
                     "tipo": operation_type,
                     "merchant": str(adv.get('nickName', 'N/A')),
                     "precio_bob": float(adv.get('price', 0.0)),
-                    "monto_usdt": float(adv.get('editAmount', 0.0)),
+                    "monto_usdt": float(adv.get('lastAmount', 0.0)),
                     "limit_min": float(adv.get('minAmount', 0.0)),
                     "limit_max": float(adv.get('maxAmount', 0.0)),
 
                     "raw_merchant": {
                         "nickName": str(adv.get('nickName', 'N/A')),
                         "price": str(adv.get('price', '0')),
-                        "tradableQuantity": str(adv.get('editAmount', '0')),
+                        "tradableQuantity": str(adv.get('lastAmount', '0')),
                         "minSingleTransAmount": str(adv.get('minAmount', '0')),
                         "maxSingleTransAmount": str(adv.get('maxAmount', '0'))
                     }
@@ -204,67 +205,124 @@ async def scrape_bitget_p2p(url_unused: str, operation_type: str):
 
 
 # --- PROCESAMIENTO DE DATOS ---
+# def procesar_datos_db(data, trade_type):
+
+#     agrupado = defaultdict(
+#         lambda: {
+#             "suma": 0.0,
+#             "conteo": 0,
+#             "min": float('inf'),
+#             "max": 0.0,
+#             "inmediato": 0.0
+#         }
+#     )
+
+#     vol_total = 0.0
+
+#     for item in data:
+
+#         precio = item.get("precio_bob")
+#         cantidad_usdt = item.get("monto_usdt")
+#         l_min = item.get("limit_min")
+#         l_max = item.get("limit_max")
+
+#         if not precio or not cantidad_usdt:
+#             continue
+
+#         if (l_max / precio) >= cantidad_usdt:
+#             l_max_final = cantidad_usdt * precio
+#         else:
+#             l_max_final = l_max
+
+#         vol_total += cantidad_usdt
+
+#         agrupado[precio]["suma"] += cantidad_usdt
+#         agrupado[precio]["conteo"] += 1
+
+#         if l_min < agrupado[precio]["min"]:
+#             agrupado[precio]["min"] = l_min
+
+#         if l_max_final > agrupado[precio]["max"]:
+#             agrupado[precio]["max"] = l_max_final
+
+#         agrupado[precio]["inmediato"] += l_max_final / precio
+
+#     datos_finales = {}
+
+#     for k, v in agrupado.items():
+
+#         price_key = f"{k:.2f}".replace(".", "_")
+
+#         datos_finales[price_key] = {
+#             "suma": v["suma"],
+#             "conteo": v["conteo"],
+#             "min": v["min"] if v["min"] != float('inf') else 0.0,
+#             "max": v["max"],
+#             "inmediato": v["inmediato"]
+#         }
+
+#     return {
+#         "trade_type": trade_type,
+#         "vol_total": vol_total,
+#         "datos_agrupados": datos_finales
+#     }
 def procesar_datos_db(data, trade_type):
+  agrupado = defaultdict(lambda: {
+      "suma": 0.0,
+      "conteo": 0,
+      "min": float("inf"),
+      "max": 0.0,
+      "inmediato": 0.0,
+  })
 
-    agrupado = defaultdict(
-        lambda: {
-            "suma": 0.0,
-            "conteo": 0,
-            "min": float('inf'),
-            "max": 0.0,
-            "inmediato": 0.0
-        }
-    )
+  vol_total = 0.0
 
-    vol_total = 0.0
+  for item in data:
+    precio = item.get("precio_bob")
+    cantidad_usdt = item.get("monto_usdt", 0.0)
+    l_min = item.get("limit_min", 0.0)
+    l_max = item.get("limit_max", 0.0)
 
-    for item in data:
+    # Solo descartamos si no hay precio válido
+    if not precio or precio <= 0:
+      continue
 
-        precio = item.get("precio_bob")
-        cantidad_usdt = item.get("monto_usdt")
-        l_min = item.get("limit_min")
-        l_max = item.get("limit_max")
+    if cantidad_usdt > 0 and (l_max / precio) >= cantidad_usdt:
+      l_max_final = cantidad_usdt * precio
+    else:
+      l_max_final = l_max
 
-        if not precio or not cantidad_usdt:
-            continue
+    vol_total += cantidad_usdt
 
-        if (l_max / precio) >= cantidad_usdt:
-            l_max_final = cantidad_usdt * precio
-        else:
-            l_max_final = l_max
+    agrupado[precio]["suma"] += cantidad_usdt
+    agrupado[precio]["conteo"] += 1
 
-        vol_total += cantidad_usdt
+    if l_min < agrupado[precio]["min"]:
+      agrupado[precio]["min"] = l_min
 
-        agrupado[precio]["suma"] += cantidad_usdt
-        agrupado[precio]["conteo"] += 1
+    if l_max_final > agrupado[precio]["max"]:
+      agrupado[precio]["max"] = l_max_final
 
-        if l_min < agrupado[precio]["min"]:
-            agrupado[precio]["min"] = l_min
+    agrupado[precio]["inmediato"] += l_max_final / precio
 
-        if l_max_final > agrupado[precio]["max"]:
-            agrupado[precio]["max"] = l_max_final
+  datos_finales = {}
 
-        agrupado[precio]["inmediato"] += l_max_final / precio
+  for k, v in agrupado.items():
+    price_key = f"{k:.2f}".replace(".", "_")
 
-    datos_finales = {}
-
-    for k, v in agrupado.items():
-
-        price_key = f"{k:.2f}".replace(".", "_")
-
-        datos_finales[price_key] = {
-            "suma": v["suma"],
-            "conteo": v["conteo"],
-            "min": v["min"] if v["min"] != float('inf') else 0.0,
-            "max": v["max"],
-            "inmediato": v["inmediato"]
-        }
-
-    return {
-        "trade_type": trade_type,
-        "vol_total": vol_total,
-        "datos_agrupados": datos_finales
+    datos_finales[price_key] = {
+        "suma": v["suma"],
+        "conteo": v["conteo"],
+        "min": v["min"] if v["min"] != float("inf") else 0.0,
+        "max": v["max"],
+        "inmediato": v["inmediato"],
     }
+
+  return {
+      "trade_type": trade_type,
+      "vol_total": vol_total,
+      "datos_agrupados": datos_finales,
+  }
 
 
 # --- EJECUCIÓN ASÍNCRONA ---
